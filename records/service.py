@@ -16,6 +16,8 @@ from edition.revisions import ensure_revision_schema, get_current_revision, get_
 from pages.issue import ensure_page_schema, issue_page
 from pages.lookup import get_issued_page
 from pages.rounds import ensure_round_schema
+from portable import hall, open as portable_open, site as portable_site, views
+from portable.store import ensure_portable_schema
 from records.close import close_round
 from records.retrieve import retrieve_book
 from records.snapshot import ensure_book_schema
@@ -33,6 +35,7 @@ def initialize_database(path):
         ensure_page_schema(db)
         ensure_receipt_schema(db)
         ensure_book_schema(db)
+        ensure_portable_schema(db)
         initialize_roles(db)
 
 
@@ -59,7 +62,22 @@ def _post(db, path, request):
                                  parse_selection(request['positions'])).document()
         case '/close':
             fields(request, ('round',))
+            delegated = views.close_status(db, identifier(request['round']))
+            if delegated is not None:
+                return delegated
             return close_round(db, identifier(request['round']))
+        case '/portable/open':
+            return portable_open.open_order(db, request)
+        case '/portable/install':
+            return portable_site.install(db, request)
+        case '/portable/withdraw':
+            return hall.withdraw(db, request)
+        case '/portable/exclude':
+            return portable_site.exclude(db, request)
+        case '/portable/seal':
+            return portable_site.seal(db, request)
+        case '/portable/return':
+            return hall.return_artifact(db, request)
         case _:
             raise Problem(404, 'unknown_route', 'route was not found')
 
@@ -89,7 +107,9 @@ def _get(db, path):
         case ['coverage', round_id]:
             return get_round_coverage(db, identifier(round_id)).document()
         case ['books', book]:
-            return retrieve_book(db, _url_number(book))
+            return views.book(db, _url_number(book))
+        case ['portable', order]:
+            return views.view(db, identifier(order))
         case _:
             raise Problem(404, 'unknown_route', 'route was not found')
 
@@ -137,7 +157,7 @@ class _RequestHandler(BaseHTTPRequestHandler):
                 raise ValueError('this API accepts parameters in paths and JSON bodies')
             path = address.path
             with closing(connect_database(self.server.database)) as db:
-                document = _post(db, path, self._body()) if post else _get(db, path)
+                outcome = _post(db, path, self._body()) if post else _get(db, path)
         except Problem as error:
             self._respond(error.status, {'error': error.code, 'message': str(error)})
         except (ValueError, RecursionError) as error:
@@ -145,7 +165,8 @@ class _RequestHandler(BaseHTTPRequestHandler):
         except sqlite3.Error:
             self._respond(500, {'error': 'storage_error', 'message': 'storage operation failed'})
         else:
-            self._respond(200, document)
+            status, document = outcome if isinstance(outcome, tuple) else (200, outcome)
+            self._respond(status, document)
 
     def do_POST(self):
         self._dispatch(post=True)

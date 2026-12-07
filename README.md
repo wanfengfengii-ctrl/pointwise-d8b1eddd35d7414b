@@ -49,6 +49,22 @@ python3 -B -m tests.test_workday --demo
 | `POST /close` | `{round}`。待核时返回 `{status: "pending", coverage}`。核齐时写入冻结册并返回 `{status: "closed", book, revision}`。一次核齐结场请求签发一册。 |
 | `GET /books/{book}` | 复领整册对象，包含 `book`、`round`、`edition`、`pages`、`reviews`。每条有效回报含原 `receipt` 和封册版的 `current`。 |
 
+### 便携封册
+
+馆内与排练点各自启动服务、各用自己的库，把返回的 JSON 原件原样交给另一端；办单和核回都走 HTTP。完整办理约定见 `PORTABLE.md`。
+
+| 方法与路径 | 参数及结果 |
+| --- | --- |
+| `POST /portable/open` | 馆内 `{order, round}`。固定开单时的现版、已领页与候选首执，返回 `material`；未核齐回 202 和 `coverage`。 |
+| `POST /portable/install` | 排练点 `{request_id, material}`。返回 `order` 和 `status: "installed"`。 |
+| `POST /portable/withdraw` | 馆内 `{request_id, order, receipt}`。撤回成功回 `status: "withdrawn"`；待核回 202 和 `needs`。 |
+| `POST /portable/exclude` | 排练点 `{request_id, order, receipt}`。返回 `status: "excluded"` 和可核回的 `artifact`。 |
+| `POST /portable/seal` | 排练点 `{request_id, order}`。核齐回 `status: "closed"`、册号 `book` 和 `artifact`；缺证回 202 和 `coverage`。 |
+| `POST /portable/return` | 馆内 `{request_id, order, artifact}`。核回现场排除原件或成册原件。 |
+| `GET /portable/{order}` | 两端各查本站，回 `policy`、已知办理状态、排除原执和成册原件。 |
+
+本服务公布统一口径 `policy: "site"`：单内候选的裁决交给排练点，馆内撤据须凭现场排除原件核回（202），现场已用或串单改参回 409。排除 E1 后，另一张完整连读 E2 即可封册；若只剩逐句首执，换人过渡仍待核。
+
 ### 编排动作
 
 * `move`、`copy` 使用 `{op, scene, start, count, target, at}`。`scene` 为源幕，`target` 为目的幕。`start` 与 `at` 从 1 起，`count` 为正整数。`move` 的 `at` 以摘下原段后的目的幕为准。`copy` 先取源段，再在指定目标位置插入副本。`at` 可为目的幕当前长度加一。

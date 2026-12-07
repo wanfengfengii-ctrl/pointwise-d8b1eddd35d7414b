@@ -38,6 +38,8 @@ def build_book_snapshot(db, readiness: CloseReadiness):
 
 
 def save_book_snapshot(db, book):
-    row = db.execute('''INSERT INTO rehearsal_book(round_id, script, revision, payload)
-        VALUES (?, ?, ?, ?)''', (book.round_id, book.script, book.revision, json_text(book.document())))
-    return row.lastrowid
+    from portable.store import next_book_number
+    number = next_book_number(db)
+    db.execute('''INSERT INTO rehearsal_book(book, round_id, script, revision, payload)
+        VALUES (?, ?, ?, ?, ?)''', (number, book.round_id, book.script, book.revision, json_text(book.document())))
+    return number
